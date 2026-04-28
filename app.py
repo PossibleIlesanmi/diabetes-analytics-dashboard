@@ -65,12 +65,21 @@ HYPER_LINE    = 180
 @st.cache_data
 def load_data(uploaded_file=None):
     if uploaded_file is not None:
-        df = pd.read_csv(uploaded_file, parse_dates=["datetime"])
+        df = pd.read_csv(uploaded_file, keep_default_na=False)
+        required_columns = ["datetime", "glucose_mgdl", "carbs_g", "insulin_units", "activity"]
+        missing_columns = [col for col in required_columns if col not in df.columns]
+        if missing_columns:
+            raise ValueError(
+                "Uploaded CSV is missing required columns: " + ", ".join(missing_columns)
+            )
+        df["datetime"] = pd.to_datetime(df["datetime"], errors="raise")
+        df["activity"] = df["activity"].fillna("None").astype(str)
     else:
         df = generate_diabetes_dataset(n_days=90)
-    df["date"] = pd.to_datetime(df["datetime"]).dt.date
-    df["hour"] = pd.to_datetime(df["datetime"]).dt.hour
-    df["day_of_week"] = pd.to_datetime(df["datetime"]).dt.day_name()
+
+    df["date"] = df["datetime"].dt.date
+    df["hour"] = df["datetime"].dt.hour
+    df["day_of_week"] = df["datetime"].dt.day_name()
     df["time_of_day"] = df["hour"].apply(lambda h:
         "Morning" if 6<=h<12 else "Afternoon" if 12<=h<17
         else "Evening" if 17<=h<21 else "Night")
@@ -94,7 +103,11 @@ with st.sidebar:
     uploaded = st.file_uploader("📂 Upload your CSV (optional)", type=["csv"],
                                  help="Must contain: datetime, glucose_mgdl, carbs_g, insulin_units, activity")
 
-    df_full = load_data(uploaded)
+    try:
+        df_full = load_data(uploaded)
+    except Exception as upload_error:
+        st.error(f"Upload error: {upload_error}")
+        st.stop()
 
     min_date = df_full["date"].min()
     max_date = df_full["date"].max()
